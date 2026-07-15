@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>openHAB Things Formatter | Smart Home Labor</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .text-oh-orange { color: #ff5500; }
+        .bg-oh-orange { background-color: #ff5500; }
+        .hover\:bg-oh-orange-dark:hover { background-color: #e04b00; }
+        .border-oh-orange { border-color: #ff5500; }
+        .bg-oh-orange-light { background-color: rgba(255, 85, 0, 0.1); }
+    </style>
+</head>
+<body class="bg-gradient-to-tr from-slate-950 via-slate-900 to-slate-950 text-slate-200 min-h-screen flex flex-col items-center p-4 md:p-8">
+
+    <div class="max-w-6xl w-full space-y-6">
+        
+        <div class="text-center py-4">
+            <span class="text-xs font-bold uppercase tracking-widest text-oh-orange bg-oh-orange-light px-3 py-1 rounded-full font-mono font-semibold">openHAB Developer Tool</span>
+            <h1 class="text-3xl md:text-4xl font-black tracking-tight mt-3 text-white">openHAB Things Formatter</h1>
+            <p class="text-sm text-slate-400 mt-2">Bringe Struktur in deine Things-Definitionen. Formatiere Verschachtelungen, Parameter und richte Channels bündig aus.</p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            
+            <div class="bg-slate-900/80 backdrop-blur-md p-6 rounded-2xl shadow-xl border border-white/5 flex flex-col space-y-4">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                        <span>📥</span> Unformatierte Things
+                    </h2>
+                    
+                    <label class="cursor-pointer bg-slate-800 hover:bg-slate-700 text-xs font-bold py-1.5 px-3 rounded-lg border border-slate-700 transition-all flex items-center gap-1.5">
+                        <span>📂</span> Datei laden
+                        <input type="file" id="fileInput" accept=".things" class="hidden">
+                    </label>
+                </div>
+
+                <div id="dropZone" class="relative group border-2 border-dashed border-slate-700 focus-within:border-oh-orange rounded-xl transition-all bg-slate-950/40">
+                    <textarea id="codeInput" placeholder="Füge deine .things-Konfiguration hier ein..." 
+                        class="w-full h-[380px] p-4 bg-transparent text-slate-300 font-mono text-sm outline-none resize-none placeholder-slate-600 relative z-10"></textarea>
+                    
+                    <div id="dragOverlay" class="absolute inset-0 bg-slate-950/95 border-2 border-oh-orange rounded-xl flex flex-col items-center justify-center text-oh-orange pointer-events-none hidden z-20">
+                        <span class="text-4xl mb-2">📥</span>
+                        <span class="font-bold text-sm">Things-Datei hier ablegen</span>
+                    </div>
+                </div>
+
+                <div class="bg-slate-950/30 p-4 rounded-xl border border-slate-800 flex flex-col space-y-2">
+                    <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-300">
+                        <input type="checkbox" id="alignChannels" checked class="accent-oh-orange w-4 h-4 rounded border-slate-700 bg-slate-950">
+                        <span>Channels tabellarisch ausrichten (Typ, ID, Label)</span>
+                    </label>
+                    <p class="text-[10px] text-slate-500">Rückt "Type switch : state" etc. untereinander ein, um die Lesbarkeit komplexer Things (z.B. MQTT) massiv zu verbessern.</p>
+                </div>
+
+                <button id="formatBtn" class="w-full bg-oh-orange hover:bg-oh-orange-dark text-white font-bold py-3 px-4 rounded-xl shadow-lg transition-all active:scale-[0.98] duration-150">
+                    Things formatieren ⚡
+                </button>
+            </div>
+
+            <div class="bg-slate-900/80 backdrop-blur-md p-6 rounded-2xl shadow-xl border border-white/5 flex flex-col space-y-4">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                        <span>✨</span> Strukturiertes Ergebnis
+                    </h2>
+                    
+                    <div class="flex gap-2">
+                        <button id="copyBtn" disabled class="bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-bold py-1.5 px-3 rounded-lg border border-slate-700 transition-all flex items-center gap-1.5">
+                            <span id="copyIcon">📋</span> <span id="copyText">Kopieren</span>
+                        </button>
+                        <button id="downloadBtn" disabled class="bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-bold py-1.5 px-3 rounded-lg border border-slate-700 transition-all flex items-center gap-1.5">
+                            <span>💾</span> Speichern
+                        </button>
+                    </div>
+                </div>
+
+                <div class="border border-slate-800 rounded-xl bg-slate-950/80 flex-grow">
+                    <textarea id="codeOutput" readonly placeholder="Hier erscheint dein aufgeräumter Things-Code..." 
+                        class="w-full h-[438px] p-4 bg-transparent text-emerald-400 font-mono text-xs outline-none resize-none placeholder-slate-700"></textarea>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        const codeInput = document.getElementById('codeInput');
+        const codeOutput = document.getElementById('codeOutput');
+        const fileInput = document.getElementById('fileInput');
+        const dropZone = document.getElementById('dropZone');
+        const dragOverlay = document.getElementById('dragOverlay');
+        const alignChannels = document.getElementById('alignChannels');
+        
+        const formatBtn = document.getElementById('formatBtn');
+        const copyBtn = document.getElementById('copyBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+
+        let originalFileName = "openhab_configuration";
+
+        // Haupt-Formatierer für openHAB Things
+        function formatThings(text) {
+            const lines = text.split('\n');
+            let indentLevel = 0;
+            const indentSpace = "    "; // 4 Leerzeichen pro Ebene
+            const formattedLines = [];
+
+            // Regex, um einen Channel zu erkennen (z. B. "Type switch : state [ stateTopic="..." ]")
+            // Gruppe 1: "Type"
+            // Gruppe 2: Typname (z.B. "switch", "number:temperature")
+            // Gruppe 3: ID (z.B. "state" oder "power")
+            // Gruppe 4: Rest (Label und Konfiguration in eckigen Klammern)
+            const channelRegex = /^\s*(Type)\s+([A-Za-z0-9_:-]+)\s*:\s*([A-Za-z0-9_-]+)\s*(.*)/i;
+
+            // Block-Buffer, um aufeinanderfolgende Channels zu sammeln und gemeinsam auszurichten
+            let channelBlockBuffer = [];
+
+            function flushChannelBlock() {
+                if (channelBlockBuffer.length === 0) return;
+
+                if (!alignChannels.checked) {
+                    // Falls Ausrichtung deaktiviert ist, einfach unformatiert mit Einrückung rausschreiben
+                    channelBlockBuffer.forEach(ch => {
+                        const indent = indentSpace.repeat(indentLevel);
+                        formattedLines.push(`${indent}Type ${ch.type} : ${ch.id} ${ch.rest}`.trimEnd());
+                    });
+                    channelBlockBuffer = [];
+                    return;
+                }
+
+                // Bestimme maximale Breiten für die tabellarische Ausrichtung im aktuellen Block
+                let maxTypeWidth = 0;
+                let maxIdWidth = 0;
+
+                channelBlockBuffer.forEach(ch => {
+                    maxTypeWidth = Math.max(maxTypeWidth, ch.type.length);
+                    maxIdWidth = Math.max(maxIdWidth, ch.id.length);
+                });
+
+                // Baue die ausgerichteten Channels zusammen
+                channelBlockBuffer.forEach(ch => {
+                    const indent = indentSpace.repeat(indentLevel);
+                    const paddedType = ch.type.padEnd(maxTypeWidth);
+                    const paddedId = ch.id.padEnd(maxIdWidth);
+                    
+                    let line = `${indent}Type ${paddedType} : ${paddedId}`;
+                    if (ch.rest) {
+                        line += ` ${ch.rest}`;
+                    }
+                    formattedLines.push(line.trimEnd());
+                });
+
+                channelBlockBuffer = [];
+            }
+
+            for (let line of lines) {
+                let trimmed = line.trim();
+
+                // Falls die Zeile schließt (z. B. ein Thing- oder Bridge-Block endet), Block-Buffer leeren und Einrückung verringern
+                if (trimmed.startsWith("}") || trimmed.startsWith("]")) {
+                    flushChannelBlock();
+                    indentLevel = Math.max(0, indentLevel - 1);
+                }
+
+                const indent = indentSpace.repeat(indentLevel);
+
+                // Prüfen, ob es sich um einen Channel handelt
+                const channelMatch = trimmed.match(channelRegex);
+                if (channelMatch) {
+                    channelBlockBuffer.push({
+                        type: channelMatch[2],
+                        id: channelMatch[3],
+                        rest: channelMatch[4] ? channelMatch[4].trim() : ""
+                    });
+                } else {
+                    // Wenn kein Channel kommt, erst den gesammelten Channel-Block formatieren und ausgeben
+                    flushChannelBlock();
+
+                    if (trimmed !== "") {
+                        formattedLines.push(indent + trimmed);
+                    } else {
+                        formattedLines.push("");
+                    }
+                }
+
+                // Falls die Zeile einen Block öffnet, erhöhe die Einrückung für die folgenden Zeilen
+                if (trimmed.endsWith("{") || trimmed.endsWith("[")) {
+                    indentLevel++;
+                }
+            }
+
+            // Letzte Reste ausgeben
+            flushChannelBlock();
+
+            return formattedLines.join('\n');
+        }
+
+        // Ausführen
+        function runFormatting() {
+            const rawCode = codeInput.value;
+            if (!rawCode.trim()) {
+                alert("Bitte füge zuerst Code ein!");
+                return;
+            }
+
+            const result = formatThings(rawCode);
+            codeOutput.value = result;
+            copyBtn.disabled = false;
+            downloadBtn.disabled = false;
+        }
+
+        // Dateihandler
+        function handleFile(file) {
+            if (!file) return;
+            originalFileName = file.name;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                codeInput.value = e.target.result;
+            };
+            reader.readAsText(file);
+        }
+
+        fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
+
+        // Drag & Drop
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+            }, false);
+        });
+
+        dropZone.addEventListener('dragenter', () => dragOverlay.classList.remove('hidden'));
+        dropZone.addEventListener('dragleave', (e) => {
+            if (e.relatedTarget === null || !dropZone.contains(e.relatedTarget)) {
+                dragOverlay.classList.add('hidden');
+            }
+        });
+        dropZone.addEventListener('drop', (e) => {
+            dragOverlay.classList.add('hidden');
+            handleFile(e.dataTransfer.files[0]);
+        });
+
+        // Kopieren
+        copyBtn.addEventListener('click', () => {
+            if (!codeOutput.value) return;
+            navigator.clipboard.writeText(codeOutput.value).then(() => {
+                const copyText = document.getElementById('copyText');
+                const copyIcon = document.getElementById('copyIcon');
+                copyText.innerText = "Kopiert!";
+                copyIcon.innerText = "✅";
+                setTimeout(() => {
+                    copyText.innerText = "Kopieren";
+                    copyIcon.innerText = "📋";
+                }, 2000);
+            });
+        });
+
+        // Speichern
+        downloadBtn.addEventListener('click', () => {
+            const content = codeOutput.value;
+            if (!content) return;
+
+            const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = originalFileName.includes('.') ? originalFileName : `${originalFileName}.things`;
+            
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+        });
+
+        formatBtn.addEventListener('click', runFormatting);
+    </script>
+</body>
+</html>
